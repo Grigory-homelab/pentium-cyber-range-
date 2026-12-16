@@ -1,0 +1,22 @@
+[Unit]
+Description=Pentium Cyber Range lightweight dashboard
+After=network.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+Environment=CYBER_RANGE_HOST=127.0.0.1
+Environment=CYBER_RANGE_PORT=8765
+ExecStart=/usr/bin/python3 /opt/pentium-cyber-range/server.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadOnlyPaths=/
+ReadWritePaths=/var/log
+
+[Install]
+WantedBy=multi-user.target
