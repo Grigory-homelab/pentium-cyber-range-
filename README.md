@@ -1,19 +1,34 @@
-# Pentium Cyber Range — Phase 1
+# Pentium Cyber Range
 
-Лёгкая read-only веб-панель для Ubuntu Server на Pentium / 4 GB RAM. Нужны только Python 3 и systemd; Docker не требуется.
+Лёгкая домашняя кибер-песочница для Ubuntu Server, включая старые Pentium-системы с 4 GB RAM. Управление через веб-панель по SSH-туннелю. По умолчанию панель слушает только `127.0.0.1`.
 
 ## Установка
+```bash
+git clone https://github.com/Grigory-homelab/pentium-cyber-range-.git
+cd pentium-cyber-range-
+sudo bash install.sh
+```
 
-    git clone https://github.com/Grigory-homelab/pentium-cyber-range-.git
-    cd pentium-cyber-range-
-    sudo bash install.sh
+Установщик проверит ОС, установит Docker Engine и Compose plugin при необходимости, сгенерирует токен, установит systemd-службу и подготовит лаборатории. После установки он покажет токен и команду подключения.
 
-Установщик создаст API-токен и выведет его. Сохрани токен.
+На своём компьютере:
+```bash
+ssh -L 8765:127.0.0.1:8765 USER@SERVER_IP
+```
+Открой http://127.0.0.1:8765 и введи токен.
 
-## Подключение из кабинета
+## Возможности
+- Control Center: CPU, RAM, swap, диск, uptime.
+- Lab Manager: запуск и остановка DVWA и OWASP Juice Shop.
+- Токен-аутентификация, systemd, автозапуск, журналы.
+- Уязвимые лаборатории привязаны к loopback и не публикуются в LAN/WAN.
 
-    ssh -L 8765:127.0.0.1:8765 USER@SERVER_IP
+## Важно
+На 4 GB RAM запускай только одну лабораторию одновременно. Не открывай порты лабораторий в интернет и не меняй bind-адрес на 0.0.0.0. Доступ к панели и лабораториям — через SSH-туннель.
 
-Не закрывая SSH-сессию, открой http://127.0.0.1:8765 и введи токен.
+Команды:
+`sudo systemctl status pentium-cyber-range`
+`sudo journalctl -u pentium-cyber-range -f`
+`sudo bash uninstall.sh` — удалить панель (Docker и образы сохраняются).
 
-Панель показывает загрузку CPU, ОЗУ, корневого диска и uptime. Она слушает только localhost; не открывай порт 8765 в интернет.
+Подробнее: [архитектура](docs/ARCHITECTURE.md), [эксплуатация](docs/OPERATIONS.md).
