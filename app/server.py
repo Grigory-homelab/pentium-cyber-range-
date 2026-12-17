@@ -46,8 +46,8 @@ class H(BaseHTTPRequestHandler):
  def do_GET(self):
   p=urlparse(self.path).path
   if p=='/health':return self.sendj(200,{'ok':True})
-  if not auth(self):return self.sendj(401,{'error':'unauthorized'})
   if p=='/':b=PAGE.encode();self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Content-Length',str(len(b)));self.end_headers();return self.wfile.write(b)
+  if not auth(self):return self.sendj(401,{'error':'unauthorized'})
   if p=='/api/status':return self.sendj(200,status())
   if p=='/api/labs':
    r=cmd(COMPOSE+['ps','--format','json']);items=[]
