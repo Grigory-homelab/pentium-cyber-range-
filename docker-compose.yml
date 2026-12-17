@@ -17,11 +17,6 @@ services:
     mem_limit: 768m
     cpus: 1.0
     profiles: ["juice-shop"]
-networks:
-  range:
-    name: pentium-cyber-range
-    driver: bridge
-    internal: true
   webgoat:
     image: webgoat/webgoat:latest
     container_name: pcr-webgoat
@@ -31,3 +26,8 @@ networks:
     mem_limit: 1024m
     cpus: 1.0
     profiles: ["webgoat"]
+networks:
+  range:
+    name: pentium-cyber-range
+    driver: bridge
+    internal: true
