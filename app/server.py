@@ -2,10 +2,10 @@
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
-import json,os,hmac,shutil,subprocess,time
+import json,os,hmac,shutil,subprocess,time,hashlib
 TOKEN=Path('/etc/pentium-cyber-range/token')
 ROOT=Path('/opt/pentium-cyber-range')
-COMPOSE=['docker','compose','-f',str(ROOT/'docker-compose.yml')]
+COMPOSE=['docker','compose','-f',str(ROOT/'docker-compose.yml')]\nLABS={'dvwa':{'port':8081,'url':'http://127.0.0.1:8081','memory':'512 MB'},'juice-shop':{'port':8082,'url':'http://127.0.0.1:8082','memory':'768 MB'},'webgoat':{'port':8083,'url':'http://127.0.0.1:8083','memory':'1 GB'}}\nMISSIONS=[{'id':'PCR-001','title':'Инвентаризация Linux','track':'Linux','level':'Начальный','goal':'Собери сведения о системе, CPU, RAM, дисках и службах.'},{'id':'PCR-002','title':'Локальная сетевая разведка','track':'Red Team','level':'Начальный','goal':'Проверь только порты собственных лабораторий на 127.0.0.1.'},{'id':'PCR-003','title':'HTTP security headers','track':'AppSec','level':'Начальный','goal':'Изучи заголовки ответа учебного веб-приложения.'},{'id':'PCR-004','title':'Анализ журналов','track':'Blue Team','level':'Средний','goal':'Найди ошибки службы и составь временную шкалу.'},{'id':'PCR-005','title':'Хеширование доказательств','track':'Forensics','level':'Средний','goal':'Вычисли SHA-256 учебного файла и зафиксируй источник.'}]
 def auth(h):
  try:return hmac.compare_digest(h.headers.get('X-Cyber-Token',''),TOKEN.read_text().strip())
  except OSError:return False
@@ -48,7 +48,7 @@ class H(BaseHTTPRequestHandler):
   if p=='/health':return self.sendj(200,{'ok':True})
   if p=='/':b=PAGE.encode();self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Content-Length',str(len(b)));self.end_headers();return self.wfile.write(b)
   if not auth(self):return self.sendj(401,{'error':'unauthorized'})
-  if p=='/api/status':return self.sendj(200,status())
+  if p=='/api/status':return self.sendj(200,status())\n  if p=='/api/tools':return self.sendj(200,{'items':[{'name':n,'installed':shutil.which(n) is not None} for n in ('nmap','curl','tcpdump','tshark','nikto','sqlmap','sha256sum','journalctl')]})\n  if p=='/api/missions':return self.sendj(200,{'items':MISSIONS})
   if p=='/api/labs':
    r=cmd(COMPOSE+['ps','--format','json']);items=[]
    if r['ok']:
@@ -56,14 +56,14 @@ class H(BaseHTTPRequestHandler):
      try:
       x=json.loads(line);items.append({'name':x.get('Name',''),'status':x.get('Status','')})
      except Exception:pass
-   return self.sendj(200,{'items':items})
+   return self.sendj(200,{'items':items,'catalog':LABS})
   return self.sendj(404,{'error':'not found'})
  def do_POST(self):
   if not auth(self):return self.sendj(401,{'error':'unauthorized'})
   try:d=json.loads(self.rfile.read(int(self.headers.get('Content-Length','0'))))
   except Exception:return self.sendj(400,{'error':'invalid json'})
   n,a=d.get('name'),d.get('action')
-  if n not in ('dvwa','juice-shop','webgoat') or a not in ('start','stop'):return self.sendj(400,{'error':'unsupported action'})
+  if n not in LABS or a not in ('start','stop'):return self.sendj(400,{'error':'unsupported action'})\n  if a=='start':\n   running=cmd(COMPOSE+['ps','--format','json'])\n   if running['ok'] and any(x.get('Name','') not in ('pcr-'+n,) for x in [json.loads(z) for z in running['output'].splitlines() if z.strip()]):return self.sendj(409,{'error':'Сначала останови другую лабораторию: на 4 GB RAM разрешена одна цель.'})
   args=COMPOSE+(['--profile',n,'up','-d',n] if a=='start' else ['stop',n])
   r=cmd(args);return self.sendj(200 if r['ok'] else 500,r)
  def log_message(self,*a):pass
