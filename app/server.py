@@ -5,7 +5,9 @@ from urllib.parse import urlparse
 import json,os,hmac,shutil,subprocess,time,hashlib
 TOKEN=Path('/etc/pentium-cyber-range/token')
 ROOT=Path('/opt/pentium-cyber-range')
-COMPOSE=['docker','compose','-f',str(ROOT/'docker-compose.yml')]\nLABS={'dvwa':{'port':8081,'url':'http://127.0.0.1:8081','memory':'512 MB'},'juice-shop':{'port':8082,'url':'http://127.0.0.1:8082','memory':'768 MB'},'webgoat':{'port':8083,'url':'http://127.0.0.1:8083','memory':'1 GB'}}\nMISSIONS=[{'id':'PCR-001','title':'Инвентаризация Linux','track':'Linux','level':'Начальный','goal':'Собери сведения о системе, CPU, RAM, дисках и службах.'},{'id':'PCR-002','title':'Локальная сетевая разведка','track':'Red Team','level':'Начальный','goal':'Проверь только порты собственных лабораторий на 127.0.0.1.'},{'id':'PCR-003','title':'HTTP security headers','track':'AppSec','level':'Начальный','goal':'Изучи заголовки ответа учебного веб-приложения.'},{'id':'PCR-004','title':'Анализ журналов','track':'Blue Team','level':'Средний','goal':'Найди ошибки службы и составь временную шкалу.'},{'id':'PCR-005','title':'Хеширование доказательств','track':'Forensics','level':'Средний','goal':'Вычисли SHA-256 учебного файла и зафиксируй источник.'}]
+COMPOSE=['docker','compose','-f',str(ROOT/'docker-compose.yml')]
+LABS={'dvwa':{'port':8081,'url':'http://127.0.0.1:8081','memory':'512 MB'},'juice-shop':{'port':8082,'url':'http://127.0.0.1:8082','memory':'768 MB'},'webgoat':{'port':8083,'url':'http://127.0.0.1:8083','memory':'1 GB'}}
+MISSIONS=[{'id':'PCR-001','title':'Инвентаризация Linux','track':'Linux','level':'Начальный','goal':'Собери сведения о системе, CPU, RAM, дисках и службах.'},{'id':'PCR-002','title':'Локальная сетевая разведка','track':'Red Team','level':'Начальный','goal':'Проверь только порты собственных лабораторий на 127.0.0.1.'},{'id':'PCR-003','title':'HTTP security headers','track':'AppSec','level':'Начальный','goal':'Изучи заголовки ответа учебного веб-приложения.'},{'id':'PCR-004','title':'Анализ журналов','track':'Blue Team','level':'Средний','goal':'Найди ошибки службы и составь временную шкалу.'},{'id':'PCR-005','title':'Хеширование доказательств','track':'Forensics','level':'Средний','goal':'Вычисли SHA-256 учебного файла и зафиксируй источник.'}]
 def auth(h):
  try:return hmac.compare_digest(h.headers.get('X-Cyber-Token',''),TOKEN.read_text().strip())
  except OSError:return False
@@ -48,7 +50,9 @@ class H(BaseHTTPRequestHandler):
   if p=='/health':return self.sendj(200,{'ok':True})
   if p=='/':b=PAGE.encode();self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Content-Length',str(len(b)));self.end_headers();return self.wfile.write(b)
   if not auth(self):return self.sendj(401,{'error':'unauthorized'})
-  if p=='/api/status':return self.sendj(200,status())\n  if p=='/api/tools':return self.sendj(200,{'items':[{'name':n,'installed':shutil.which(n) is not None} for n in ('nmap','curl','tcpdump','tshark','nikto','sqlmap','sha256sum','journalctl')]})\n  if p=='/api/missions':return self.sendj(200,{'items':MISSIONS})
+  if p=='/api/status':return self.sendj(200,status())
+  if p=='/api/tools':return self.sendj(200,{'items':[{'name':n,'installed':shutil.which(n) is not None} for n in ('nmap','curl','tcpdump','tshark','nikto','sqlmap','sha256sum','journalctl')]})
+  if p=='/api/missions':return self.sendj(200,{'items':MISSIONS})
   if p=='/api/labs':
    r=cmd(COMPOSE+['ps','--format','json']);items=[]
    if r['ok']:
@@ -60,12 +64,49 @@ class H(BaseHTTPRequestHandler):
   return self.sendj(404,{'error':'not found'})
  def do_POST(self):
   if not auth(self):return self.sendj(401,{'error':'unauthorized'})
-  try:d=json.loads(self.rfile.read(int(self.headers.get('Content-Length','0'))))
+  try:d=json.loads(self.rfile.read(min(int(self.headers.get('Content-Length','0')),4096)) or b'{}')
   except Exception:return self.sendj(400,{'error':'invalid json'})
-  n,a=d.get('name'),d.get('action')
-  if n not in LABS or a not in ('start','stop'):return self.sendj(400,{'error':'unsupported action'})\n  if a=='start':\n   running=cmd(COMPOSE+['ps','--format','json'])\n   if running['ok'] and any(x.get('Name','') not in ('pcr-'+n,) for x in [json.loads(z) for z in running['output'].splitlines() if z.strip()]):return self.sendj(409,{'error':'Сначала останови другую лабораторию: на 4 GB RAM разрешена одна цель.'})
-  args=COMPOSE+(['--profile',n,'up','-d',n] if a=='start' else ['stop',n])
-  r=cmd(args);return self.sendj(200 if r['ok'] else 500,r)
+  p=urlparse(self.path).path
+  if p=='/api/lab':
+   n,a=d.get('name'),d.get('action')
+   if n not in LABS or a not in ('start','stop'):return self.sendj(400,{'error':'unsupported action'})
+   if a=='start':
+    running=cmd(COMPOSE+['ps','--format','json'])
+    try: active=[json.loads(z) for z in running['output'].splitlines() if z.strip()] if running['ok'] else []
+    except Exception: active=[]
+    if any(x.get('Name','')!='pcr-'+n for x in active):return self.sendj(409,{'error':'Сначала останови другую лабораторию: на 4 GB RAM разрешена одна цель.'})
+   args=COMPOSE+(['--profile',n,'up','-d',n] if a=='start' else ['stop',n])
+   r=cmd(args);return self.sendj(200 if r['ok'] else 500,r)
+  if p=='/api/tool':
+   name=d.get('tool')
+   if name=='ports':args=['nmap','-sT','-sV','--version-light','-T3','-p','8081,8082,8083,9093','127.0.0.1']
+   elif name=='headers':
+    out=[]
+    for k,v in LABS.items():
+     x=cmd(['curl','-sS','-I','--max-time','4',v['url']]);out.append('### '+k+'\\n'+x['output'])
+    return self.sendj(200,{'ok':True,'output':'\\n'.join(out)})
+   elif name=='curl':
+    out=[]
+    for k,v in LABS.items():
+     x=cmd(['curl','-sS','-o','/dev/null','-w','HTTP %{http_code} · %{time_total}s','--max-time','4',v['url']]);out.append(k+': '+x['output'])
+    return self.sendj(200,{'ok':True,'output':'\\n'.join(out)})
+   else:return self.sendj(400,{'error':'unknown fixed tool'})
+   if not shutil.which(args[0]):return self.sendj(200,{'ok':False,'output':args[0]+' не установлен'})
+   return self.sendj(200,cmd(args,timeout=60))
+  if p=='/api/logs':
+   src=d.get('source')
+   if src=='service':args=['journalctl','-u','pentium-cyber-range','-n','80','--no-pager']
+   elif src=='docker':args=['docker','ps','-a']
+   elif src=='auth' and Path('/var/log/auth.log').exists():args=['tail','-n','80','/var/log/auth.log']
+   elif src=='auth':args=['journalctl','-u','ssh','-n','80','--no-pager']
+   else:return self.sendj(400,{'error':'unknown log source'})
+   return self.sendj(200,cmd(args))
+  if p=='/api/forensics/hash':
+   base=(ROOT/'evidence').resolve();target=(base/d.get('path','')).resolve()
+   if not d.get('path') or not target.is_relative_to(base) or not target.is_file():return self.sendj(400,{'error':'Файл должен находиться внутри /opt/pentium-cyber-range/evidence'})
+   if target.stat().st_size>52428800:return self.sendj(413,{'error':'Максимум 50 MB'})
+   return self.sendj(200,{'path':str(target.relative_to(base)),'sha256':hashlib.sha256(target.read_bytes()).hexdigest()})
+  return self.sendj(404,{'error':'not found'})
  def log_message(self,*a):pass
 if __name__=='__main__':
  if not TOKEN.exists():raise SystemExit('Run install.sh first')
