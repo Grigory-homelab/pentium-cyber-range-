@@ -19,7 +19,7 @@ ssh -L 8765:127.0.0.1:8765 USER@SERVER_IP
 
 ## Возможности
 - Control Center: CPU, RAM, swap, диск, uptime.
-- Lab Manager: запуск и остановка DVWA, OWASP Juice Shop и WebGoat (WebGoat требует больше памяти).
+- Lab Manager: запуск и остановка DVWA, OWASP Juice Shop и WebGoat (одна цель за раз).\n- Red Team API: ограниченный Nmap-сканер только 127.0.0.1 и проверка HTTP-заголовков/доступности учебных целей.\n- Blue Team API: просмотр журналов службы, SSH/auth и списка Docker-контейнеров.\n- Mission API: каталог учебных миссий.\n- Forensics API: SHA-256 файлов из `/opt/pentium-cyber-range/evidence` (до 50 MB).\n- Установщик ставит Nmap, tcpdump и TShark.
 - Токен-аутентификация, systemd, автозапуск, журналы.
 - Уязвимые лаборатории привязаны к loopback и не публикуются в LAN/WAN.
 
