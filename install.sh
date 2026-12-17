@@ -8,7 +8,7 @@ CONF=/etc/pentium-cyber-range
 [[ "${ID:-}" == ubuntu || "${ID_LIKE:-}" == *debian* ]] || { echo "Поддерживается Ubuntu/Debian"; exit 1; }
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y python3 ca-certificates curl
+apt-get install -y python3 ca-certificates curl nmap tcpdump tshark
 if ! command -v docker >/dev/null 2>&1; then
  install -m 0755 -d /etc/apt/keyrings
  curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
@@ -22,6 +22,7 @@ docker compose version >/dev/null
 install -d -m 0755 "$APP" "$CONF"
 install -m 0644 "$REPO/docker-compose.yml" "$APP/docker-compose.yml"
 install -m 0644 "$REPO/app/server.py" "$APP/server.py"
+install -d -m 0750 "$APP/evidence"
 if [[ ! -s "$CONF/token" ]]; then umask 077; python3 -c 'import secrets;print(secrets.token_urlsafe(32))' >"$CONF/token"; fi
 chmod 0600 "$CONF/token"
 cat >/etc/systemd/system/pentium-cyber-range.service <<'UNIT'
