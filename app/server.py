@@ -103,7 +103,7 @@ class H(BaseHTTPRequestHandler):
    return self.sendj(200,cmd(args))
   if p=='/api/forensics/hash':
    base=(ROOT/'evidence').resolve();target=(base/d.get('path','')).resolve()
-   if not d.get('path') or not target.is_relative_to(base) or not target.is_file():return self.sendj(400,{'error':'Файл должен находиться внутри /opt/pentium-cyber-range/evidence'})
+   if not d.get('path') or (target==base or base not in target.parents) or not target.is_file():return self.sendj(400,{'error':'Файл должен находиться внутри /opt/pentium-cyber-range/evidence'})
    if target.stat().st_size>52428800:return self.sendj(413,{'error':'Максимум 50 MB'})
    return self.sendj(200,{'path':str(target.relative_to(base)),'sha256':hashlib.sha256(target.read_bytes()).hexdigest()})
   return self.sendj(404,{'error':'not found'})
