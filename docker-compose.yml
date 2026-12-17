@@ -22,3 +22,12 @@ networks:
     name: pentium-cyber-range
     driver: bridge
     internal: true
+  webgoat:
+    image: webgoat/webgoat:latest
+    container_name: pcr-webgoat
+    restart: unless-stopped
+    ports: ["127.0.0.1:8083:8080", "127.0.0.1:9093:9090"]
+    networks: [range]
+    mem_limit: 1024m
+    cpus: 1.0
+    profiles: ["webgoat"]
