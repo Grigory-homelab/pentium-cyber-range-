@@ -19,7 +19,7 @@ ssh -L 8765:127.0.0.1:8765 USER@SERVER_IP
 
 ## Возможности
 - Control Center: CPU, RAM, swap, диск, uptime.
-- Lab Manager: запуск и остановка DVWA и OWASP Juice Shop.
+- Lab Manager: запуск и остановка DVWA, OWASP Juice Shop и WebGoat (WebGoat требует больше памяти).
 - Токен-аутентификация, systemd, автозапуск, журналы.
 - Уязвимые лаборатории привязаны к loopback и не публикуются в LAN/WAN.
 
@@ -31,4 +31,4 @@ ssh -L 8765:127.0.0.1:8765 USER@SERVER_IP
 `sudo journalctl -u pentium-cyber-range -f`
 `sudo bash uninstall.sh` — удалить панель (Docker и образы сохраняются).
 
-Подробнее: [архитектура](docs/ARCHITECTURE.md), [эксплуатация](docs/OPERATIONS.md).
+Подробнее: [архитектура](docs/ARCHITECTURE.md), [полный план](docs/MASTER_PLAN.md), [учебная программа](docs/CURRICULUM.md), [сценарии](docs/SCENARIOS.md), [модель безопасности](docs/SECURITY.md), [эксплуатация](docs/OPERATIONS.md).\n\nДиагностика: `bash scripts/doctor.sh`. Резервная копия конфигурации и приложения: `bash scripts/backup.sh` (архив содержит секретный токен — хранить безопасно).
