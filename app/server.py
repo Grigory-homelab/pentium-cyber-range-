@@ -1,151 +1,72 @@
 #!/usr/bin/env python3
-"""Lightweight, read-only status dashboard for Pentium Cyber Range."""
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
-import json, os, shutil, time, hmac
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
-
-HOST = os.getenv("CYBER_RANGE_HOST", "127.0.0.1")
-PORT = int(os.getenv("CYBER_RANGE_PORT", "8765"))
-TOKEN_FILE = Path(os.getenv("CYBER_RANGE_TOKEN_FILE", "/etc/pentium-cyber-range/token"))
-
-def read_token():
-    try:
-        return TOKEN_FILE.read_text().strip()
-    except OSError:
-        return ""
-
-def cpu_load():
-    try:
-        return [float(x) for x in Path("/proc/loadavg").read_text().split()[:3]]
-    except Exception:
-        return []
-
-def memory():
-    data = {}
-    try:
-        for line in Path("/proc/meminfo").read_text().splitlines():
-            k, v = line.split(":", 1)
-            if k in ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree"):
-                data[k] = int(v.strip().split()[0]) * 1024
-    except Exception:
-        pass
-    total, avail = data.get("MemTotal", 0), data.get("MemAvailable", 0)
-    return {
-        "total_bytes": total,
-        "available_bytes": avail,
-        "used_percent": round((total-avail)*100/total, 1) if total else None,
-        "swap_total_bytes": data.get("SwapTotal", 0),
-        "swap_free_bytes": data.get("SwapFree", 0),
-    }
-
-def disk():
-    u = shutil.disk_usage("/")
-    return {"total_bytes": u.total, "used_bytes": u.used, "free_bytes": u.free,
-            "used_percent": round(u.used*100/u.total, 1) if u.total else None}
-
-def hostname():
-    try:
-        return Path("/etc/hostname").read_text().strip()
-    except OSError:
-        return "unknown"
-
-def uptime_seconds():
-    try:
-        return float(Path("/proc/uptime").read_text().split()[0])
-    except Exception:
-        return 0
-
-def snapshot():
-    return {
-        "hostname": hostname(),
-        "timestamp": int(time.time()),
-        "uptime_seconds": int(uptime_seconds()),
-        "load_average": cpu_load(),
-        "memory": memory(),
-        "disk_root": disk(),
-    }
-
-class Handler(BaseHTTPRequestHandler):
-    def authorized(self):
-        expected = read_token()
-        supplied = self.headers.get("X-Cyber-Token", "")
-        return bool(expected) and hmac.compare_digest(supplied, expected)
-
-    def send_json(self, status, payload):
-        body = json.dumps(payload).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_GET(self):
-        path = urlparse(self.path).path
-        if path == "/health":
-            return self.send_json(200, {"ok": True})
-        if not self.authorized():
-            return self.send_json(401, {"error": "unauthorized"})
-        if path == "/api/status":
-            return self.send_json(200, snapshot())
-        if path == "/":
-            html = PAGE.encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(html)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(html)
-            return
-        self.send_json(404, {"error": "not found"})
-
-    def log_message(self, fmt, *args):
-        print("%s - %s" % (self.address_string(), fmt % args), flush=True)
-
-PAGE = r"""<!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pentium Cyber Range</title>
-<style>
-:root{color-scheme:dark}body{margin:0;background:#0b1020;color:#e8eefc;font:16px system-ui}
-main{max-width:900px;margin:36px auto;padding:0 18px}.muted{color:#91a0bd}
-h1{font-size:28px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
-.card{background:#151e33;border:1px solid #293754;border-radius:12px;padding:18px}
-.value{font-size:28px;font-weight:700;margin:8px 0}.bar{height:8px;background:#293754;border-radius:8px;overflow:hidden}
-.bar i{display:block;height:100%;background:#56b6c2;width:0}input,button{padding:12px;border-radius:8px;border:1px solid #405170;background:#111a2c;color:#fff}
-button{cursor:pointer;background:#245b78}form{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}
-</style></head><body><main>
-<h1>⬡ Pentium Cyber Range</h1><p class="muted" id="host">Подключение к серверу…</p>
-<form id="auth"><input id="token" type="password" placeholder="API token" autocomplete="current-password" required><button>Подключиться</button></form>
-<div class="grid">
-<div class="card"><div class="muted">CPU load average</div><div class="value" id="cpu">—</div><div class="muted">1 / 5 / 15 минут</div></div>
-<div class="card"><div class="muted">ОЗУ</div><div class="value" id="ram">—</div><div class="bar"><i id="rambar"></i></div></div>
-<div class="card"><div class="muted">Корневой диск</div><div class="value" id="disk">—</div><div class="bar"><i id="diskbar"></i></div></div>
-<div class="card"><div class="muted">Время работы</div><div class="value" id="uptime">—</div><div class="muted">без перезагрузки</div></div>
-</div><p class="muted" id="updated">Введите токен для загрузки показателей.</p>
-</main><script>
-const $=id=>document.getElementById(id); let token=localStorage.getItem("cyberToken")||"";
-$("token").value=token;
-$("auth").addEventListener("submit",e=>{e.preventDefault();token=$("token").value;localStorage.setItem("cyberToken",token);refresh();});
-function fmt(b){return (b/1073741824).toFixed(2)+" GiB"}
-function duration(s){let d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return `${d}д ${h}ч ${m}м`}
-async function refresh(){if(!token)return;try{
- const r=await fetch("/api/status",{headers:{"X-Cyber-Token":token},cache:"no-store"});
- if(!r.ok)throw Error(r.status===401?"Неверный токен":"HTTP "+r.status);
- const x=await r.json();$("host").textContent=x.hostname;
- $("cpu").textContent=x.load_average.join(" / ");
- $("ram").textContent=x.memory.used_percent+"% · "+fmt(x.memory.total_bytes-x.memory.available_bytes)+" / "+fmt(x.memory.total_bytes);
- $("rambar").style.width=x.memory.used_percent+"%";
- $("disk").textContent=x.disk_root.used_percent+"% · "+fmt(x.disk_root.used_bytes)+" / "+fmt(x.disk_root.total_bytes);
- $("diskbar").style.width=x.disk_root.used_percent+"%";
- $("uptime").textContent=duration(x.uptime_seconds);
- $("updated").textContent="Обновлено: "+new Date(x.timestamp*1000).toLocaleString();
- }catch(e){$("updated").textContent="Ошибка: "+e.message;}}
-refresh();setInterval(refresh,10000);
-</script></body></html>"""
-
-if __name__ == "__main__":
-    if not read_token():
-        raise SystemExit("Token missing. Run install.sh first.")
-    print(f"Cyber Range dashboard listening on http://{HOST}:{PORT}", flush=True)
-    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+from urllib.parse import urlparse
+import json,os,hmac,shutil,subprocess,time
+TOKEN=Path('/etc/pentium-cyber-range/token')
+ROOT=Path('/opt/pentium-cyber-range')
+COMPOSE=['docker','compose','-f',str(ROOT/'docker-compose.yml')]
+def auth(h):
+ try:return hmac.compare_digest(h.headers.get('X-Cyber-Token',''),TOKEN.read_text().strip())
+ except OSError:return False
+def cmd(args):
+ try:
+  p=subprocess.run(args,cwd=ROOT,capture_output=True,text=True,timeout=120)
+  return {'ok':p.returncode==0,'output':(p.stdout+p.stderr)[-3000:]}
+ except Exception as e:return {'ok':False,'output':str(e)}
+def status():
+ m={}
+ try:
+  for line in Path('/proc/meminfo').read_text().splitlines():
+   k,v=line.split(':',1)
+   if k in ('MemTotal','MemAvailable','SwapTotal','SwapFree'):m[k]=int(v.split()[0])*1024
+ except Exception:pass
+ d=shutil.disk_usage('/')
+ try:l=[float(x) for x in Path('/proc/loadavg').read_text().split()[:3]]
+ except Exception:l=[]
+ try:u=int(float(Path('/proc/uptime').read_text().split()[0]))
+ except Exception:u=0
+ t=m.get('MemTotal',0);a=m.get('MemAvailable',0)
+ return {'hostname':os.uname().nodename,'load':l,'ram_total':t,'ram_available':a,'ram_percent':round((t-a)*100/t,1) if t else 0,'swap_total':m.get('SwapTotal',0),'swap_free':m.get('SwapFree',0),'disk_total':d.total,'disk_used':d.used,'disk_percent':round(d.used*100/d.total,1),'uptime':u,'time':int(time.time())}
+PAGE="""<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Pentium Cyber Range</title><style>body{margin:0;background:#0a1020;color:#e8eefc;font:15px system-ui}main{max-width:950px;margin:28px auto;padding:0 16px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.card{background:#141e33;border:1px solid #293954;border-radius:12px;padding:17px;margin:12px 0}.v{font-size:24px;font-weight:bold}.muted{color:#94a3bd}button,input{padding:10px;border-radius:8px;border:1px solid #405170;background:#1c3652;color:white}button{cursor:pointer;margin:4px}.row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}a{color:#72cbd7}pre{white-space:pre-wrap}</style><main><h1>⬡ Pentium Cyber Range</h1><p id=host class=muted>Control Center</p><section id=login class=card><input id=key type=password placeholder='API token'><button onclick=connect()>Войти</button></section><section id=app hidden><div class=grid><div class=card>CPU load<div class=v id=cpu>—</div></div><div class=card>RAM<div class=v id=ram>—</div></div><div class=card>Disk<div class=v id=disk>—</div></div><div class=card>Uptime<div class=v id=up>—</div></div></div><div class=card><h2>Lab Manager</h2><p class=muted>Запускай только одну лабораторию одновременно на сервере с 4 GB RAM.</p><div class=row><b>DVWA · localhost:8081</b><div><button onclick="lab('dvwa','start')">Старт</button><button onclick="lab('dvwa','stop')">Стоп</button><a href='http://127.0.0.1:8081'>Открыть</a></div></div><hr><div class=row><b>OWASP Juice Shop · localhost:8082</b><div><button onclick="lab('juice-shop','start')">Старт</button><button onclick="lab('juice-shop','stop')">Стоп</button><a href='http://127.0.0.1:8082'>Открыть</a></div></div><p id=ls class=muted></p></div><div class=card><button onclick=refresh()>Обновить</button><button onclick=logout()>Выйти</button><pre id=msg></pre><small id=updated class=muted></small></div></section></main><script>
+let token=sessionStorage.getItem('pcr')||'';const $=x=>document.getElementById(x);
+function show(){$('login').hidden=!!token;$('app').hidden=!token}
+async function api(path,data){let r=await fetch(path,{method:data?'POST':'GET',headers:{'X-Cyber-Token':token,'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined});let j=await r.json();if(!r.ok)throw Error(j.error||r.status);return j}
+async function connect(){token=$('key').value;try{await refresh();sessionStorage.setItem('pcr',token);show()}catch(e){token='';$('msg').textContent=e.message}}
+function logout(){token='';sessionStorage.removeItem('pcr');show()}
+function gb(n){return(n/1073741824).toFixed(2)+' GiB'}
+async function refresh(){let x=await api('/api/status');$('host').textContent=x.hostname+' · Pentium Cyber Range';$('cpu').textContent=x.load.join(' / ');$('ram').textContent=x.ram_percent+'% · '+gb(x.ram_total-x.ram_available)+' / '+gb(x.ram_total);$('disk').textContent=x.disk_percent+'%';$('up').textContent=Math.floor(x.uptime/86400)+'d '+Math.floor(x.uptime%86400/3600)+'h';$('updated').textContent=new Date(x.time*1000).toLocaleString();await labs()}
+async function labs(){let x=await api('/api/labs');$('ls').textContent=x.items.length?x.items.map(i=>i.name+': '+i.status).join(' · '):'Нет активных контейнеров'}
+async function lab(n,a){try{let x=await api('/api/lab',{name:n,action:a});$('msg').textContent=x.output;await labs()}catch(e){$('msg').textContent=e.message}}
+if(token){show();refresh().catch(e=>{logout();$('msg').textContent=e.message})}
+</script></main></body></html>"""
+class H(BaseHTTPRequestHandler):
+ def sendj(self,n,x):
+  b=json.dumps(x).encode();self.send_response(n);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(b)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(b)
+ def do_GET(self):
+  p=urlparse(self.path).path
+  if p=='/health':return self.sendj(200,{'ok':True})
+  if not auth(self):return self.sendj(401,{'error':'unauthorized'})
+  if p=='/':b=PAGE.encode();self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Content-Length',str(len(b)));self.end_headers();return self.wfile.write(b)
+  if p=='/api/status':return self.sendj(200,status())
+  if p=='/api/labs':
+   r=cmd(COMPOSE+['ps','--format','json']);items=[]
+   if r['ok']:
+    for line in r['output'].splitlines():
+     try:
+      x=json.loads(line);items.append({'name':x.get('Name',''),'status':x.get('Status','')})
+     except Exception:pass
+   return self.sendj(200,{'items':items})
+  return self.sendj(404,{'error':'not found'})
+ def do_POST(self):
+  if not auth(self):return self.sendj(401,{'error':'unauthorized'})
+  try:d=json.loads(self.rfile.read(int(self.headers.get('Content-Length','0'))))
+  except Exception:return self.sendj(400,{'error':'invalid json'})
+  n,a=d.get('name'),d.get('action')
+  if n not in ('dvwa','juice-shop') or a not in ('start','stop'):return self.sendj(400,{'error':'unsupported action'})
+  args=COMPOSE+(['--profile',n,'up','-d',n] if a=='start' else ['stop',n])
+  r=cmd(args);return self.sendj(200 if r['ok'] else 500,r)
+ def log_message(self,*a):pass
+if __name__=='__main__':
+ if not TOKEN.exists():raise SystemExit('Run install.sh first')
+ ThreadingHTTPServer(('127.0.0.1',8765),H).serve_forever()
